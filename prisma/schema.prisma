@@ -1,0 +1,585 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL") // Requis par Supabase (connection pooling)
+}
+
+// ============================================
+// NEXTAUTH — Modèles obligatoires pour Prisma Adapter
+// ============================================
+
+model Account {
+  id                String  @id @default(cuid())
+  userId            String
+  type              String
+  provider          String
+  providerAccountId String
+  refresh_token     String? @db.Text
+  access_token      String? @db.Text
+  expires_at        Int?
+  token_type        String?
+  scope             String?
+  id_token          String? @db.Text
+  session_state     String?
+  user              User    @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([provider, providerAccountId])
+}
+
+model VerificationToken {
+  identifier String
+  token      String   @unique
+  expires    DateTime
+
+  @@unique([identifier, token])
+}
+
+// ============================================
+// MODULE A : PLATEFORME & LMS
+// ============================================
+
+model JFN {
+  id        String   @id @default(cuid())
+  nom       String
+  adresse   String
+  ecoles    Ecole[]
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Ecole {
+  id        String    @id @default(cuid())
+  nom       String
+  code      String    @unique
+  jfnId     String
+  jfn       JFN       @relation(fields: [jfnId], references: [id])
+  cycles    Cycle[]
+  users     User[]    @relation("EcoleUsers")
+  annonces  Annonce[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Cycle {
+  id        String    @id @default(cuid())
+  nom       String
+  duree     Int
+  ecoleId   String
+  ecole     Ecole     @relation(fields: [ecoleId], references: [id])
+  filieres  Filiere[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Filiere {
+  id        String    @id @default(cuid())
+  nom       String
+  code      String
+  cycleId   String
+  cycle     Cycle     @relation(fields: [cycleId], references: [id])
+  niveaux   Niveau[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Niveau {
+  id         String      @id @default(cuid())
+  libelle    String
+  annee      Int
+  filiereId  String
+  filiere    Filiere     @relation(fields: [filiereId], references: [id])
+  ues        UE[]
+  promotions Promotion[]
+  createdAt  DateTime    @default(now())
+  updatedAt  DateTime    @updatedAt
+}
+
+model Promotion {
+  id               String     @id @default(cuid())
+  annee_academique String
+  niveauId         String
+  niveau           Niveau     @relation(fields: [niveauId], references: [id])
+  etudiants        Etudiant[]
+  createdAt        DateTime   @default(now())
+  updatedAt        DateTime   @updatedAt
+}
+
+model UE {
+  id             String     @id @default(cuid())
+  code           String     @unique
+  intitule       String
+  credits_ECTS   Int
+  coefficient    Float
+  volume_horaire Int
+  semestre       Int
+  niveauId       String
+  niveau         Niveau     @relation(fields: [niveauId], references: [id])
+  enseignantId   String?
+  enseignant     User?      @relation("UEEnseignant", fields: [enseignantId], references: [id])
+  cours          Cours[]
+  forum          Forum?
+  examens        Examen[]
+  resultats      Resultat[]
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @updatedAt
+}
+
+model User {
+  id                String         @id @default(cuid())
+  nom               String
+  prenom            String
+  email             String         @unique
+  emailVerified     DateTime?      // Requis par NextAuth Prisma Adapter
+  image             String?        // Requis par NextAuth Prisma Adapter
+  mot_de_passe_hash String?
+  role              Role           @default(ETUDIANT)
+  statut            Boolean        @default(true)
+  ecoleId           String?
+  ecole             Ecole?         @relation("EcoleUsers", fields: [ecoleId], references: [id])
+
+  // NextAuth
+  accounts          Account[]
+  sessions          Session[]
+
+  // Relations métier (côté "propriétaire")
+  ueEnseignant      UE[]           @relation("UEEnseignant")
+  coursCreés        Cours[]        @relation("CoursEnseignant")
+  messages          Message[]
+  notifications     Notification[]
+  annonces          Annonce[]
+  examensCreés      Examen[]       @relation("ExamenEnseignant")
+  corrections       Correction[]   @relation("CorrectionEnseignant")
+
+  // Profils spécialisés (1-1)
+  etudiantProfile   Etudiant?
+  enseignantProfile Enseignant?
+  juryProfile       Jury?
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Session {
+  id           String   @id @default(cuid())
+  sessionToken String   @unique
+  userId       String
+  expires      DateTime
+  user         User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+}
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  ENSEIGNANT
+  ETUDIANT
+  JURY
+}
+
+model Etudiant {
+  id             String                @id @default(cuid())
+  userId         String                @unique
+  user           User                  @relation(fields: [userId], references: [id], onDelete: Cascade)
+  matricule      String                @unique
+  promotionId    String
+  promotion      Promotion             @relation(fields: [promotionId], references: [id])
+  progressions   ProgressionEtudiant[]
+  sessionsExamen SessionExamen[]       @relation("SessionEtudiant")
+  resultats      Resultat[]
+  certifications Certificat[]
+  createdAt      DateTime              @default(now())
+  updatedAt      DateTime              @updatedAt
+}
+
+model Enseignant {
+  id         String   @id @default(cuid())
+  userId     String   @unique
+  user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  specialite String
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+}
+
+model Jury {
+  id            String             @id @default(cuid())
+  userId        String             @unique
+  user          User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  deliberations DeliberationJury[]
+  createdAt     DateTime           @default(now())
+  updatedAt     DateTime           @updatedAt
+}
+
+model Cours {
+  id            String     @id @default(cuid())
+  titre         String
+  description   String?    @db.Text
+  date_creation DateTime   @default(now())
+  ueId          String
+  ue            UE         @relation(fields: [ueId], references: [id])
+  enseignantId  String
+  enseignant    User       @relation("CoursEnseignant", fields: [enseignantId], references: [id])
+  chapitres     Chapitre[]
+  publie        Boolean    @default(false)
+  createdAt     DateTime   @default(now())
+  updatedAt     DateTime   @updatedAt
+}
+
+model Chapitre {
+  id           String                @id @default(cuid())
+  titre        String
+  ordre        Int
+  coursId      String
+  cours        Cours                 @relation(fields: [coursId], references: [id], onDelete: Cascade)
+  ressources   Ressource[]
+  progressions ProgressionEtudiant[]
+  createdAt    DateTime              @default(now())
+  updatedAt    DateTime              @updatedAt
+}
+
+model Ressource {
+  id            String        @id @default(cuid())
+  type          TypeRessource
+  titre         String
+  url           String        // URL MinIO/S3, jamais de base64 ici
+  taille_ko     Int?
+  contenu_texte String?       @db.Text // Version texte allégée (mode bas débit)
+  chapitreId    String
+  chapitre      Chapitre      @relation(fields: [chapitreId], references: [id], onDelete: Cascade)
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+}
+
+enum TypeRessource {
+  PDF
+  VIDEO
+  LIEN
+}
+
+model ProgressionEtudiant {
+  id                        String   @id @default(cuid())
+  etudiantId                String
+  etudiant                  Etudiant @relation(fields: [etudiantId], references: [id])
+  chapitreId                String
+  chapitre                  Chapitre @relation(fields: [chapitreId], references: [id])
+  pourcentage               Float    @default(0)
+  date_derniere_consultation DateTime @default(now())
+  checkpoint_valide         Boolean  @default(false)
+  createdAt                 DateTime @default(now())
+  updatedAt                 DateTime @updatedAt
+
+  @@unique([etudiantId, chapitreId])
+}
+
+model Forum {
+  id        String    @id @default(cuid())
+  ueId      String    @unique
+  ue        UE        @relation(fields: [ueId], references: [id])
+  titre     String
+  messages  Message[]
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+}
+
+model Message {
+  id        String   @id @default(cuid())
+  contenu   String   @db.Text
+  date      DateTime @default(now())
+  auteurId  String
+  auteur    User     @relation(fields: [auteurId], references: [id])
+  forumId   String
+  forum     Forum    @relation(fields: [forumId], references: [id], onDelete: Cascade)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+}
+
+model Annonce {
+  id               String   @id @default(cuid())
+  titre            String
+  contenu          String   @db.Text
+  date_publication DateTime @default(now())
+  accuse_reception Boolean  @default(false)
+  auteurId         String
+  auteur           User     @relation(fields: [auteurId], references: [id])
+  ecoleId          String
+  ecole            Ecole    @relation(fields: [ecoleId], references: [id])
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+}
+
+model Notification {
+  id             String   @id @default(cuid())
+  destinataireId String
+  destinataire   User     @relation(fields: [destinataireId], references: [id])
+  message        String
+  lue            Boolean  @default(false)
+  date           DateTime @default(now())
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+}
+
+// ============================================
+// MODULE B : ÉVALUATIONS & CERTIFICATION
+// ============================================
+
+model Examen {
+  id            String          @id @default(cuid())
+  titre         String
+  type          TypeExamen
+  duree_minutes Int
+  date_debut    DateTime
+  date_fin      DateTime
+  ueId          String
+  ue            UE              @relation(fields: [ueId], references: [id])
+  enseignantId  String
+  enseignant    User            @relation("ExamenEnseignant", fields: [enseignantId], references: [id])
+  statut        StatutExamen    @default(BROUILLON)
+  questions     Question[]
+  sessions      SessionExamen[]
+  createdAt     DateTime        @default(now())
+  updatedAt     DateTime        @updatedAt
+}
+
+enum TypeExamen {
+  QCM
+  OUVERT
+  MIXTE
+}
+
+enum StatutExamen {
+  BROUILLON
+  PUBLIE
+  EN_COURS
+  TERMINE
+}
+
+model Question {
+  id        String            @id @default(cuid())
+  enonce    String            @db.Text
+  type      TypeQuestion
+  points    Float
+  ordre     Int
+  examenId  String
+  examen    Examen            @relation(fields: [examenId], references: [id], onDelete: Cascade)
+  choix     ChoixReponse[]
+  reponses  ReponseEtudiant[]
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+}
+
+enum TypeQuestion {
+  QCM
+  OUVERTE
+}
+
+model ChoixReponse {
+  id          String            @id @default(cuid())
+  texte       String
+  est_correct Boolean
+  questionId  String
+  question    Question          @relation(fields: [questionId], references: [id], onDelete: Cascade)
+  reponses    ReponseEtudiant[]
+  createdAt   DateTime          @default(now())
+  updatedAt   DateTime          @updatedAt
+}
+
+model SessionExamen {
+  id          String              @id @default(cuid())
+  etudiantId  String
+  etudiant    Etudiant            @relation("SessionEtudiant", fields: [etudiantId], references: [id])
+  examenId    String
+  examen      Examen              @relation(fields: [examenId], references: [id])
+  date_debut  DateTime            @default(now())
+  date_fin    DateTime?
+  statut      StatutSession       @default(EN_COURS)
+  score_final Float?
+  reponses    ReponseEtudiant[]
+  proctoring  SessionProctoring?
+  correction  Correction?
+  analyses    AnalyseCoherence[]
+  createdAt   DateTime            @default(now())
+  updatedAt   DateTime            @updatedAt
+
+  @@unique([etudiantId, examenId]) // Un étudiant ne peut avoir qu'une session par examen
+}
+
+enum StatutSession {
+  EN_COURS
+  SOUMIS
+  EXPIRE
+}
+
+model ReponseEtudiant {
+  id                String            @id @default(cuid())
+  sessionId         String
+  session           SessionExamen     @relation(fields: [sessionId], references: [id], onDelete: Cascade)
+  questionId        String
+  question          Question          @relation(fields: [questionId], references: [id])
+  contenu_texte     String?           @db.Text
+  choixId           String?
+  choix             ChoixReponse?     @relation(fields: [choixId], references: [id])
+  score_obtenu      Float?
+  flag_suspicion_ia Boolean           @default(false)
+  analyse           AnalyseCoherence?
+  // timestamp_saisie géré via SaisieTimestamp (tableau non fiable en Prisma)
+  timestamps        SaisieTimestamp[]
+  createdAt         DateTime          @default(now())
+  updatedAt         DateTime          @updatedAt
+
+  @@unique([sessionId, questionId]) // Une seule réponse par question par session
+}
+
+// CORRECTIF : remplacement de DateTime[] par un modèle dédié
+model SaisieTimestamp {
+  id          String          @id @default(cuid())
+  reponseId   String
+  reponse     ReponseEtudiant @relation(fields: [reponseId], references: [id], onDelete: Cascade)
+  timestamp   DateTime        @default(now())
+  type_event  String          // "keypress" | "paste_blocked" | "focus_out"
+}
+
+model AnalyseCoherence {
+  id                      String          @id @default(cuid())
+  sessionId               String
+  session                 SessionExamen   @relation(fields: [sessionId], references: [id])
+  reponseId               String          @unique
+  reponse                 ReponseEtudiant @relation(fields: [reponseId], references: [id])
+  latence_moyenne_ms      Float
+  nb_coller_detecte       Int             @default(0)
+  taille_coller_max_chars Int
+  niveau_alerte           NiveauAlerte    @default(AUCUN)
+  createdAt               DateTime        @default(now())
+  updatedAt               DateTime        @updatedAt
+}
+
+enum NiveauAlerte {
+  AUCUN
+  FAIBLE
+  MOYEN
+  ELEVE
+}
+
+model SessionProctoring {
+  id              String              @id @default(cuid())
+  sessionExamenId String              @unique
+  sessionExamen   SessionExamen       @relation(fields: [sessionExamenId], references: [id])
+  nb_captures     Int                 @default(0)
+  nb_alertes      Int                 @default(0)
+  statut_global   StatutProctoring    @default(PROPRE)
+  captures        CaptureProctoring[]
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+}
+
+enum StatutProctoring {
+  PROPRE
+  SUSPECT
+  FRAUDE
+}
+
+model CaptureProctoring {
+  id                  String            @id @default(cuid())
+  sessionProctoringId String
+  sessionProctoring   SessionProctoring @relation(fields: [sessionProctoringId], references: [id])
+  timestamp           DateTime          @default(now())
+  // CORRECTIF : URL vers MinIO/S3 au lieu de base64 en BDD
+  image_url           String?           // ex: https://minio.domain.com/captures/xxxx.jpg
+  resultat_analyse    String?
+  alerte              AlerteProctoring  @default(AUCUNE)
+  score_confiance     Float?
+  createdAt           DateTime          @default(now())
+}
+
+enum AlerteProctoring {
+  AUCUNE
+  ABSENCE
+  TIERCE_PERSONNE
+  SMARTPHONE
+}
+
+model Correction {
+  id              String         @id @default(cuid())
+  sessionId       String         @unique
+  session         SessionExamen  @relation(fields: [sessionId], references: [id])
+  enseignantId    String
+  enseignant      User           @relation("CorrectionEnseignant", fields: [enseignantId], references: [id])
+  type            TypeCorrection
+  date_correction DateTime       @default(now())
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+}
+
+enum TypeCorrection {
+  AUTO
+  MANUELLE
+}
+
+model Resultat {
+  id               String           @id @default(cuid())
+  etudiantId       String
+  etudiant         Etudiant         @relation(fields: [etudiantId], references: [id])
+  ueId             String
+  ue               UE               @relation(fields: [ueId], references: [id])
+  annee_academique String
+  moyenne          Float
+  credits_valides  Int
+  mention          String?
+  statut           StatutResultat   @default(EN_ATTENTE)
+  deliberation     DeliberationJury?
+  // CORRECTIF : un résultat peut produire plusieurs certificats (relevé + diplôme)
+  certificats      Certificat[]
+
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@unique([etudiantId, ueId, annee_academique])
+}
+
+enum StatutResultat {
+  EN_ATTENTE
+  VALIDE_JURY
+  REJETE
+}
+
+model DeliberationJury {
+  id          String       @id @default(cuid())
+  juryId      String
+  jury        Jury         @relation(fields: [juryId], references: [id])
+  resultatId  String       @unique
+  resultat    Resultat     @relation(fields: [resultatId], references: [id])
+  date        DateTime     @default(now())
+  decision    DecisionJury
+  commentaire String?      @db.Text
+  createdAt   DateTime     @default(now())
+  updatedAt   DateTime     @updatedAt
+}
+
+enum DecisionJury {
+  ADMIS
+  AJOURNE
+  EXCLUS
+}
+
+model Certificat {
+  id             String         @id @default(cuid())
+  etudiantId     String
+  etudiant       Etudiant       @relation(fields: [etudiantId], references: [id])
+  // CORRECTIF : resultatId rendu obligatoire (un certificat sans résultat n'a pas de sens)
+  resultatId     String
+  resultat       Resultat       @relation(fields: [resultatId], references: [id])
+  type           TypeCertificat
+  date_emission  DateTime       @default(now())
+  qr_code_hash   String         @unique
+  fichier_pdf_url String
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+}
+
+enum TypeCertificat {
+  RELEVE_NOTES
+  DIPLOME
+}
