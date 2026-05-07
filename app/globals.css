@@ -1,4 +1,6 @@
-@import "tailwindcss";
+/*@import "tailwindcss";
+
+
 @import "tw-animate-css";
 @import "shadcn/tailwind.css";
 
@@ -127,4 +129,39 @@
   html {
     @apply font-sans;
   }
+}*/
+
+@import "tailwindcss";
+
+:root {
+  --white:#ffffff;
+  --noir:#00171f;
+  --bleu-fonce: #003459;
+  --bleu-moyen:#007ea7;
+  --bleu-clair:#00a8e8;
+}
+
+* {
+  margin:0;
+  padding:0;
+  box-sizing: border-box;
+}
+
+body {
+  background-color: var(--noir);
+  color:var(--white);
+  font-family: "inter", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Scrollbar personnalise*/
+::-webkit-scrollbar{
+  width: 6px;
+}
+::-webkit-scrollbar-track{
+  background: var(--noir);
+}
+::-webkit-scrollbar-thumb{
+  background: var(--bleu-moyen);
+  border-radius: 3px;
 }

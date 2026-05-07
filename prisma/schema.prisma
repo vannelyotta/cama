@@ -57,7 +57,7 @@ model Ecole {
   code      String    @unique
   jfnId     String
   jfn       JFN       @relation(fields: [jfnId], references: [id])
-  cycles    Cycle[]
+  filieres  Filiere[] // ← remplace cycles Cycle[]
   users     User[]    @relation("EcoleUsers")
   annonces  Annonce[]
   createdAt DateTime  @default(now())
@@ -68,8 +68,7 @@ model Cycle {
   id        String    @id @default(cuid())
   nom       String
   duree     Int
-  ecoleId   String
-  ecole     Ecole     @relation(fields: [ecoleId], references: [id])
+  // ← plus d'ecoleId ici
   filieres  Filiere[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -81,6 +80,8 @@ model Filiere {
   code      String
   cycleId   String
   cycle     Cycle     @relation(fields: [cycleId], references: [id])
+  ecoleId   String    // ← filière appartient à une école
+  ecole     Ecole     @relation(fields: [ecoleId], references: [id])
   niveaux   Niveau[]
   createdAt DateTime  @default(now())
   updatedAt DateTime  @updatedAt
@@ -140,6 +141,7 @@ model User {
   statut            Boolean        @default(true)
   ecoleId           String?
   ecole             Ecole?         @relation("EcoleUsers", fields: [ecoleId], references: [id])
+  force_password_change Boolean    @default(false)
 
   // NextAuth
   accounts          Account[]
@@ -201,8 +203,18 @@ model Enseignant {
   userId     String   @unique
   user       User     @relation(fields: [userId], references: [id], onDelete: Cascade)
   specialite String
+
+  //Nouveaux champs
+  dernier_diplome      String?  // Ex: Doctorat PhD, Master, Licence...
+  nui                  String?  @unique // Numéro d'identifiant unique
+  cni                  String?  // Numéro carte nationale d'identité
+  grade                Grade    @default(DOCTEUR) // Docteur, Maître, Professeur...
+  sexe                 Sexe     @default(MASCULIN)
+
   createdAt  DateTime @default(now())
   updatedAt  DateTime @updatedAt
+
+
 }
 
 model Jury {
@@ -258,6 +270,21 @@ enum TypeRessource {
   PDF
   VIDEO
   LIEN
+}
+
+enum Grade {
+  DOCTEUR
+  PLET 
+  PLEG 
+  PROFESSEUR 
+  MAITRE_DE_CONFERENCES 
+  INGENIEUR 
+  AUTRE
+}
+
+enum Sexe {
+  MASCULIN 
+  FEMININ
 }
 
 model ProgressionEtudiant {
